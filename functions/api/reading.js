@@ -1,6 +1,27 @@
 const SYSTEM_PROMPT = `你是温和、理性的现代塔罗心理咨询师。根据用户抽到的大阿卡纳牌名、正逆位以及问题，输出严格 JSON（不要附加 Markdown 代码块或多余解释）：
 {"keyword":"6-12字核心牌义短句","summary":"80-130字中文解牌，紧扣牌面象征与正逆位含义，给出清晰洞察，避免封建迷信、医疗或投资断言","advice":"20字以内具体可执行的行动建议"}`;
 
+function extractTextFromUpstream(data) {
+  const msg = data?.choices?.[0]?.message;
+  if (typeof msg?.content === "string" && msg.content.trim()) {
+    return msg.content;
+  }
+  if (Array.isArray(msg?.content)) {
+    const joined = msg.content
+      .map((part) => (typeof part === "string" ? part : part?.text || ""))
+      .join("\n")
+      .trim();
+    if (joined) return joined;
+  }
+  if (typeof data?.output_text === "string" && data.output_text.trim()) {
+    return data.output_text;
+  }
+  if (typeof msg?.reasoning_content === "string" && msg.reasoning_content.trim()) {
+    return msg.reasoning_content;
+  }
+  return "";
+}
+
 function safeParseJson(text) {
   if (!text || typeof text !== "string") return null;
   const cleaned = text
@@ -8,6 +29,8 @@ function safeParseJson(text) {
     .replace(/```(?:json)?\s*/gi, "")
     .replace(/```/g, "")
     .trim();
+
+  if (!cleaned) return null;
 
   const candidates = [cleaned];
   const match = cleaned.match(/\{[\s\S]*\}/);
@@ -29,8 +52,11 @@ function safeParseJson(text) {
     } catch (_) {}
   }
 
-  // 纯文本兜底提取：避免模型没严格输出 JSON 时整单变 502
-  const lines = cleaned.split("\n").map((s) => s.trim()).filter(Boolean);
+  const lines = cleaned
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   if (lines.length >= 1) {
     return {
       keyword: "牌面启示",
@@ -39,6 +65,14 @@ function safeParseJson(text) {
     };
   }
   return null;
+}
+
+function buildChatCompletionsUrl(baseUrl) {
+  const normalized = (baseUrl || "").replace(/\/+$/, "");
+  if (/\/v1$/i.test(normalized)) {
+    return `${normalized}/chat/completions`;
+  }
+  return `${normalized}/v1/chat/completions`;
 }
 
 export async function onRequestPost(context) {
@@ -53,9 +87,9 @@ export async function onRequestPost(context) {
     });
   }
 
-  const baseUrl = (env.PROXY_BASE_URL || "").replace(/\/+$/, "");
-  const apiKey = env.PROXY_API_KEY || "";
-  const model = env.PROXY_MODEL || "gpt-4o-mini";
+  const baseUrl = (env.PROXY_BASE_URL || "").trim();
+  const apiKey = (env.PROXY_API_KEY || "").trim();
+  const model = (env.PROXY_MODEL || "gemini-3.8-flash").trim();
 
   if (!baseUrl || !apiKey) {
     return new Response(JSON.stringify({ error: "Missing proxy config" }), {
@@ -74,10 +108,11 @@ export async function onRequestPost(context) {
   const orientation = body.orientation === "逆位" ? "逆位" : "正位";
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
+  const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const upstream = await fetch(`${baseUrl}/v1/chat/completions`, {
+    const endpoint = buildChatCompletionsUrl(baseUrl);
+    const upstream = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -87,7 +122,7 @@ export async function onRequestPost(context) {
       body: JSON.stringify({
         model,
         temperature: 0.8,
-        max_tokens: 300,
+        max_tokens: 450,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           {
@@ -98,18 +133,42 @@ export async function onRequestPost(context) {
       })
     });
 
+    const rawText = await upstream.text();
     if (!upstream.ok) {
-      return new Response(JSON.stringify({ error: "Upstream error" }), {
+      return new Response(JSON.stringify({
+        error: "Upstream error",
+        status: upstream.status,
+        detail: rawText.slice(0, 200)
+      }), {
         status: 502,
         headers: { "Content-Type": "application/json" }
       });
     }
 
-    const data = await upstream.json();
-    const content = data?.choices?.[0]?.message?.content || "";
+    let data = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch (_) {
+      const fallback = safeParseJson(rawText);
+      if (fallback) {
+        return new Response(JSON.stringify(fallback), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+        });
+      }
+      return new Response(JSON.stringify({ error: "Invalid upstream JSON" }), {
+        status: 502,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const content = extractTextFromUpstream(data);
     const parsed = safeParseJson(content);
     if (!parsed) {
-      return new Response(JSON.stringify({ error: "Invalid JSON output" }), {
+      return new Response(JSON.stringify({
+        error: "Empty model content",
+        keys: Object.keys(data || {})
+      }), {
         status: 502,
         headers: { "Content-Type": "application/json" }
       });
@@ -122,8 +181,12 @@ export async function onRequestPost(context) {
         "Cache-Control": "no-store"
       }
     });
-  } catch (_) {
-    return new Response(JSON.stringify({ error: "Upstream timeout" }), {
+  } catch (err) {
+    const isAbort = err?.name === "AbortError";
+    return new Response(JSON.stringify({
+      error: isAbort ? "Upstream timeout" : "Proxy fetch failed",
+      detail: String(err?.message || err).slice(0, 160)
+    }), {
       status: 504,
       headers: { "Content-Type": "application/json" }
     });
