@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>赛博塔罗 · 每日一牌</title>
+  <style>
+    :root {
+      --bg: #0b0c14;
+      --panel: #141624;
+      --gold: #d4af37;
+      --gold-soft: rgba(212, 175, 55, 0.25);
+      --text: #f4f1ea;
+      --muted: #9b97a8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: radial-gradient(circle at top, #1f1b38, var(--bg) 65%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Songti SC", serif;
+    }
+    .app {
+      width: 100%;
+      max-width: 420px;
+      background: var(--panel);
+      border: 1px solid var(--gold-soft);
+      border-radius: 22px;
+      padding: 24px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      letter-spacing: 2px;
+      color: var(--gold);
+      text-align: center;
+    }
+    .sub {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      font-family: -apple-system, sans-serif;
+    }
+    .controls { display: grid; gap: 10px; margin-bottom: 20px; }
+    input, button {
+      width: 100%;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 15px;
+      font-family: -apple-system, sans-serif;
+    }
+    input {
+      background: #0d0f1a;
+      color: var(--text);
+      border: 1px solid var(--gold-soft);
+      outline: none;
+    }
+    button {
+      background: linear-gradient(135deg, #c59b27, #8a6614);
+      color: #0b0c14;
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* 塔罗牌面区域 */
+    .result { display: none; }
+    .result.show { display: block; }
+    .tarot-card {
+      width: 170px;
+      height: 270px;
+      margin: 0 auto 18px;
+      border-radius: 14px;
+      border: 1.5px solid var(--gold);
+      background: linear-gradient(160deg, #1d1a33, #0e101c);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 12px;
+      position: relative;
+      box-shadow: 0 0 25px rgba(212, 175, 55, 0.15);
+      transition: transform 0.5s ease;
+    }
+    .tarot-card.reversed .card-symbol {
+      transform: rotate(180deg);
+    }
+    .card-num { font-size: 13px; color: var(--gold); letter-spacing: 2px; }
+    .card-symbol { font-size: 46px; transition: transform 0.4s ease; }
+    .card-title { text-align: center; }
+    .card-title strong { display: block; font-size: 18px; color: var(--text); }
+    .card-title span { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+    .orientation-tag {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: -apple-system, sans-serif;
+      border: 1px solid var(--gold-soft);
+      color: var(--gold);
+    }
+
+    /* 解牌文本区 */
+    .reading-box {
+      background: #0e101b;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 16px;
+      font-family: -apple-system, sans-serif;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(212, 175, 55, 0.14);
+      color: var(--gold);
+      margin-bottom: 8px;
+    }
+    .keyword { margin: 0 0 8px; font-size: 18px; color: var(--text); }
+    .summary { margin: 0 0 12px; font-size: 14px; line-height: 1.7; color: #dcd9e6; }
+    .advice {
+      background: rgba(212, 175, 55, 0.08);
+      border-left: 3px solid var(--gold);
+      padding: 10px 12px;
+      border-radius: 0 10px 10px 0;
+      font-size: 13px;
+      color: #f4e6be;
+    }
+    .footer-note {
+      margin-top: 16px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      font-family: -apple-system, sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>✦ 赛博塔罗 ✦</h1>
+    <p class="sub">默念你想问的事，抽取一张大阿卡纳牌</p>
+
+    <div class="controls">
+      <input id="question" type="text" maxlength="40" placeholder="可选：输入你的问题（如：近期工作/感情走势）" />
+      <button id="drawBtn" type="button">洗牌并抽一张牌</button>
+    </div>
+
+    <section id="resultArea" class="result" aria-live="polite">
+      <div id="tarotCard" class="tarot-card">
+        <div id="cardNum" class="card-num">0</div>
+        <div id="cardSymbol" class="card-symbol">✦</div>
+        <div class="card-title">
+          <strong id="cardName">愚者</strong>
+          <span id="cardEn">THE FOOL</span>
+          <div id="cardPos" class="orientation-tag">正位</div>
+        </div>
+      </div>
+
+      <div class="reading-box">
+        <span id="sourceBadge" class="badge">AI 塔罗解析</span>
+        <h2 id="keyword" class="keyword"></h2>
+        <p id="summary" class="summary"></p>
+        <div id="advice" class="advice"></div>
+      </div>
+    </section>
+
+    <p class="footer-note">本塔罗解析仅供娱乐与心理灵感参考，请理性决策。</p>
+  </main>
+
+  <script>
+    const MAJOR_ARCANA = [
+      { num: "0", name: "愚者", en: "THE FOOL", sym: "🃏", up: "新起点、轻装上阵、敢于尝试", rev: "冲动冒险、准备不足、犹豫不前" },
+      { num: "I", name: "魔术师", en: "THE MAGICIAN", sym: "🪄", up: "行动力强、资源齐备、创造突破", rev: "精力分散、空有想法、自信不足" },
+      { num: "II", name: "女祭司", en: "THE HIGH PRIESTESS", sym: "🌙", up: "直觉敏锐、静观其变、内在洞察", rev: "忽略直觉、信息不明、情绪压抑" },
+      { num: "III", name: "皇后", en: "THE EMPRESS", sym: "👑", up: "丰盛滋养、创造力旺、关系融洽", rev: "过度付出、节奏停滞、忽略自我" },
+      { num: "IV", name: "皇帝", en: "THE EMPEROR", sym: "🏛️", up: "秩序掌控、稳健推进、边界清晰", rev: "过于固执、控制欲强、缺乏弹性" },
+      { num: "V", name: "教皇", en: "THE HIEROPHANT", sym: "🔑", up: "遵循经验、贵人指点、稳妥选择", rev: "打破常规、独立思考、拒绝盲从" },
+      { num: "VI", name: "恋人", en: "THE LOVERS", sym: "💞", up: "双向奔赴、重要抉择、价值契合", rev: "内心摇摆、沟通错位、逃避选择" },
+      { num: "VII", name: "战车", en: "THE CHARIOT", sym: "🛡️", up: "目标明确、克服阻力、加速前进", rev: "方向失焦、急于求成、拉扯内耗" },
+      { num: "VIII", name: "力量", en: "STRENGTH", sym: "🦁", up: "以柔克刚、情绪稳定、持久耐力", rev: "自我怀疑、耐心耗尽、压抑委屈" },
+      { num: "IX", name: "隐士", en: "THE HERMIT", sym: "🕯️", up: "独处复盘、沉淀思考、寻找答案", rev: "过度封闭、逃避社交、钻牛角尖" },
+      { num: "X", name: "命运之轮", en: "WHEEL OF FORTUNE", sym: "☸️", up: "转折契机、顺势而为、好运流转", rev: "短期反复、抗拒变化、静待时机" },
+      { num: "XI", name: "正义", en: "JUSTICE", sym: "⚖️", up: "公平客观、理性权衡、因果清晰", rev: "标准失衡、逃避责任、情绪偏颇" },
+      { num: "XII", name: "倒吊人", en: "THE HANGED MAN", sym: "⏳", up: "换位思考、以退为进、主动暂停", rev: "无谓僵持、不愿放手、拖延卡顿" },
+      { num: "XIII", name: "死神", en: "DEATH", sym: "🦋", up: "旧局结束、彻底蜕变、迎来新生", rev: "留恋过去、抗拒告别、转型缓慢" },
+      { num: "XIV", name: "节制", en: "TEMPERANCE", sym: "🏺", up: "平衡调和、循序渐进、情绪平稳", rev: "节奏失衡、用力过猛、缺乏耐心" },
+      { num: "XV", name: "恶魔", en: "THE DEVIL", sym: "⛓️", up: "执念束缚、欲望考验、看清诱惑", rev: "挣脱依赖、清醒止损、重获自由" },
+      { num: "XVI", name: "高塔", en: "THE TOWER", sym: "⚡", up: "打破假象、突发变动、推倒重建", rev: "延迟爆发、回避真相、小幅震荡" },
+      { num: "XVII", name: "星星", en: "THE STAR", sym: "⭐", up: "希望疗愈、灵感涌现、前景明朗", rev: "信心受挫、预期过高、需要休整" },
+      { num: "XVIII", name: "月亮", en: "THE MOON", sym: "🌊", up: "迷雾重重、潜意识活跃、切忌臆测", rev: "真相渐明、走出焦虑、疑虑消散" },
+      { num: "XIX", name: "太阳", en: "THE SUN", sym: "☀️", up: "明朗顺遂、正向反馈、活力充沛", rev: "短暂阴霾、过度乐观、放慢步调" },
+      { num: "XX", name: "审判", en: "JUDGEMENT", sym: "🎺", up: "阶段复盘、觉醒升级、迎来回响", rev: "自我苛责、犹豫错过、尚未释怀" },
+      { num: "XXI", name: "世界", en: "THE WORLD", sym: "🌍", up: "圆满收官、达成目标、迈向新章", rev: "差临门一脚、收尾拖延、补齐短板" }
+    ];
+
+    const drawBtn = document.getElementById("drawBtn");
+    const questionEl = document.getElementById("question");
+    const resultArea = document.getElementById("resultArea");
+    const tarotCardEl = document.getElementById("tarotCard");
+    const cardNumEl = document.getElementById("cardNum");
+    const cardSymbolEl = document.getElementById("cardSymbol");
+    const cardNameEl = document.getElementById("cardName");
+    const cardEnEl = document.getElementById("cardEn");
+    const cardPosEl = document.getElementById("cardPos");
+    const badgeEl = document.getElementById("sourceBadge");
+    const keywordEl = document.getElementById("keyword");
+    const summaryEl = document.getElementById("summary");
+    const adviceEl = document.getElementById("advice");
+
+    function renderReading(data, isFallback) {
+      badgeEl.textContent = isFallback ? "本地牌义兜底" : "AI 塔罗解析";
+      keywordEl.textContent = data.keyword;
+      summaryEl.textContent = data.summary;
+      adviceEl.textContent = `指引建议：${data.advice}`;
+      resultArea.classList.add("show");
+    }
+
+    drawBtn.addEventListener("click", async () => {
+      const question = questionEl.value.trim();
+      const card = MAJOR_ARCANA[Math.floor(Math.random() * MAJOR_ARCANA.length)];
+      const isReversed = Math.random() < 0.4;
+      const orientation = isReversed ? "逆位" : "正位";
+
+      // 先展示抽到的牌面
+      cardNumEl.textContent = card.num;
+      cardSymbolEl.textContent = card.sym;
+      cardNameEl.textContent = card.name;
+      cardEnEl.textContent = card.en;
+      cardPosEl.textContent = orientation;
+      tarotCardEl.classList.toggle("reversed", isReversed);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+
+      drawBtn.disabled = true;
+      drawBtn.textContent = "正在连接牌灵解牌...";
+
+      try {
+        const res = await fetch("/api/reading", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question,
+            cardName: card.name,
+            cardEn: card.en,
+            orientation
+          }),
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error("BAD_STATUS");
+        const data = await res.json();
+        renderReading(data, false);
+      } catch (_) {
+        const fallbackMeaning = isReversed ? card.rev : card.up;
+        renderReading({
+          keyword: `${card.name}（${orientation}）`,
+          summary: `这张牌的核心提示是「${fallbackMeaning}」。结合你当下的处境，先看清自己最在意的核心诉求，再决定下一步节奏。`,
+          advice: isReversed ? "先暂停观察，把没理顺的细节补齐再行动。" : "顺着当下的势头推进，把想法落成具体一步。"
+        }, true);
+      } finally {
+        clearTimeout(timer);
+        drawBtn.disabled = false;
+        drawBtn.textContent = "重新抽一张牌";
+      }
+    });
+  </script>
+</body>
+</html>
