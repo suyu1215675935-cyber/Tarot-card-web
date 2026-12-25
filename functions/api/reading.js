@@ -2,19 +2,42 @@ const SYSTEM_PROMPT = `你是温和、理性的现代塔罗心理咨询师。根
 {"keyword":"6-12字核心牌义短句","summary":"80-130字中文解牌，紧扣牌面象征与正逆位含义，给出清晰洞察，避免封建迷信、医疗或投资断言","advice":"20字以内具体可执行的行动建议"}`;
 
 function safeParseJson(text) {
-  const cleaned = text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+  if (!text || typeof text !== "string") return null;
+  const cleaned = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/```(?:json)?\s*/gi, "")
+    .replace(/```/g, "")
+    .trim();
+
+  const candidates = [cleaned];
   const match = cleaned.match(/\{[\s\S]*\}/);
-  if (!match) return null;
-  try {
-    const obj = JSON.parse(match[0]);
-    if (obj && typeof obj.keyword === "string" && typeof obj.summary === "string") {
-      return {
-        keyword: obj.keyword.slice(0, 24),
-        summary: obj.summary.slice(0, 260),
-        advice: String(obj.advice || "保持觉察，稳步推进").slice(0, 40)
-      };
-    }
-  } catch (_) {}
+  if (match) candidates.push(match[0]);
+
+  for (const raw of candidates) {
+    try {
+      const obj = JSON.parse(raw);
+      const keyword = obj.keyword || obj.keywords || obj.title || obj.核心牌义;
+      const summary = obj.summary || obj.interpretation || obj.reading || obj.解析;
+      const advice = obj.advice || obj.suggestion || obj.action || obj.建议 || "保持觉察，稳步推进。";
+      if (typeof keyword === "string" && typeof summary === "string") {
+        return {
+          keyword: keyword.trim().slice(0, 24),
+          summary: summary.trim().slice(0, 260),
+          advice: String(advice).trim().slice(0, 40),
+        };
+      }
+    } catch (_) {}
+  }
+
+  // 纯文本兜底提取：避免模型没严格输出 JSON 时整单变 502
+  const lines = cleaned.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (lines.length >= 1) {
+    return {
+      keyword: "牌面启示",
+      summary: cleaned.slice(0, 220),
+      advice: "先看清核心诉求，再做决定。",
+    };
+  }
   return null;
 }
 
